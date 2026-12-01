@@ -173,70 +173,119 @@ sync_all() {
     done
 }
 
+if [ -t 1 ]; then
+    BOLD=$'\e[1m' DIM=$'\e[2m' GREEN=$'\e[32m' RED=$'\e[31m' RESET=$'\e[0m'
+fi
+
+all_skills() {
+    for d in "$SKILLS_SRC"/*/; do
+        [ -f "$d/SKILL.md" ] && basename "$d"
+    done | sort
+}
+
+# The frontmatter description, with folded (>) and wrapped lines joined.
+skill_description() {
+    awk '
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { exit }
+        found && /^[ \t]/ { sub(/^[ \t]+/, ""); d = d (d == "" ? "" : " ") $0; next }
+        found { exit }
+        /^description:/ { sub(/^description:[ \t]*/, ""); if ($0 !~ /^[>|][-+]?$/) d = $0; found = 1 }
+        END { gsub(/^["\047]|["\047]$/, "", d); print d }
+    ' "$SKILLS_SRC/$1/SKILL.md"
+}
+
+# "name  description" per skill, names padded to one column and each row cut
+# to the terminal width minus $1 columns of picker chrome.
+skill_rows() {
+    local width=$(( $(tput cols 2>/dev/null || echo 100) - $1 ))
+    local names=() name name_w=0 desc row
+    while IFS= read -r name; do
+        names+=("$name")
+        (( ${#name} > name_w )) && name_w=${#name}
+    done < <(all_skills)
+
+    for name in "${names[@]}"; do
+        desc=$(skill_description "$name")
+        if [ -n "$desc" ]; then
+            printf -v row '%-*s  %s' "$name_w" "$name" "$desc"
+        else
+            row=$name
+        fi
+        (( ${#row} > width )) && row="${row:0:width-1}…"
+        echo "$row"
+    done
+}
+
+list_skills() {
+    local row name count=0 total=0
+    while IFS= read -r row; do
+        name=${row%% *}
+        total=$((total + 1))
+        if is_enabled "$name"; then
+            count=$((count + 1))
+            echo "${GREEN}●${RESET} ${BOLD}$name${RESET}${DIM}${row#"$name"}${RESET}"
+        else
+            echo "${DIM}○ $row${RESET}"
+        fi
+    done < <(skill_rows 3)
+    echo
+    echo "$count of $total enabled. Change with: skills pick"
+}
+
 interactive_mode() {
     if ! command -v gum &> /dev/null; then
         echo "gum not found. Install it with: brew install gum"
         exit 1
     fi
 
-    # Build arrays of all skills and currently enabled skills
-    local skills=()
-    local selected_args=()
+    local rows=() selected_args=() row name
+    while IFS= read -r row; do
+        rows+=("$row")
+        # --selected splits on commas unless they are escaped.
+        is_enabled "${row%% *}" && selected_args+=(--selected "${row//,/\\,}")
+    done < <(skill_rows 4)
 
-    for d in "$SKILLS_SRC"/*/; do
-        [ -d "$d" ] || continue
-        name=$(basename "$d")
-        skills+=("$name")
-        if is_enabled "$name"; then
-            selected_args+=("--selected" "$name")
-        fi
-    done
-
-    if [ ${#skills[@]} -eq 0 ]; then
+    if [ ${#rows[@]} -eq 0 ]; then
         echo "No skills found in $SKILLS_SRC"
         exit 0
     fi
 
-    # Run gum choose with multi-select
-    selected=$(gum choose \
-        --no-limit \
-        --header "Select skills (space to toggle, enter to confirm):" \
-        --cursor "> " \
-        --cursor-prefix "○ " \
-        --selected-prefix "● " \
-        --unselected-prefix "○ " \
+    local picked
+    picked=$(gum filter --no-limit \
+        --header "Skills (type to search, tab to toggle, ctrl+a for all, enter to apply)" \
+        --placeholder "Search names and descriptions..." \
+        --height 20 \
         "${selected_args[@]}" \
-        "${skills[@]}")
+        "${rows[@]}") || { echo "Cancelled."; exit 0; }
 
-    # Handle cancel (Ctrl+C or escape)
-    if [ $? -ne 0 ]; then
-        echo "Cancelled."
+    local chosen=" " to_enable=() to_disable=()
+    while IFS= read -r row; do
+        [ -n "$row" ] && chosen+="${row%% *} "
+    done <<< "$picked"
+
+    while IFS= read -r name; do
+        if [[ "$chosen" == *" $name "* ]]; then
+            is_enabled "$name" || to_enable+=("$name")
+        else
+            is_enabled "$name" && to_disable+=("$name")
+        fi
+    done < <(all_skills)
+
+    if [ $(( ${#to_enable[@]} + ${#to_disable[@]} )) -eq 0 ]; then
+        echo "No changes."
         exit 0
     fi
 
-    # Convert selected output to array
-    local new_enabled=()
-    while IFS= read -r line; do
-        [ -n "$line" ] && new_enabled+=("$line")
-    done <<< "$selected"
+    for name in "${to_enable[@]}"; do echo "${GREEN}+ $name${RESET}"; done
+    for name in "${to_disable[@]}"; do echo "${RED}- $name${RESET}"; done
+    # With nothing selected, gum returns the highlighted row, so always confirm.
+    gum confirm "Apply these changes?" || { echo "Cancelled."; exit 0; }
 
-    # Sync state: enable newly selected, disable newly deselected
-    for skill in "${skills[@]}"; do
-        local is_selected=false
-        for s in "${new_enabled[@]}"; do
-            [ "$s" = "$skill" ] && is_selected=true && break
-        done
-
-        if $is_selected && ! is_enabled "$skill"; then
-            enable_skill "$skill"
-            echo "Enabled: $skill"
-        elif ! $is_selected && is_enabled "$skill"; then
-            disable_skill "$skill"
-            echo "Disabled: $skill"
-        fi
-    done
-
+    for name in "${to_enable[@]}"; do enable_skill "$name"; done
+    for name in "${to_disable[@]}"; do disable_skill "$name"; done
     sync_all
+    echo "Done. Start a new agent session to load them."
 }
 
 case "$1" in
@@ -244,10 +293,14 @@ case "$1" in
         echo "Usage: skills <command>"
         echo ""
         echo "Commands:"
-        echo "  pick                           Interactive skill picker"
+        echo "  list, ls                       Show all skills and which are enabled"
+        echo "  pick                           Choose enabled skills (searchable)"
         echo "  add <repo> --skill <name>      Fetch a skill from a git repo into the source dir"
         echo "  update [name...]               Re-copy skills from their upstreams in skills.sources"
         echo "  init                           Bootstrap from skills.default (fresh install)"
+        ;;
+    list|ls)
+        list_skills
         ;;
     pick)
         interactive_mode
