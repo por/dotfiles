@@ -5,6 +5,7 @@
 SKILLS_SRC="$HOME/.dotfiles/agents/skills"
 SKILLS_STATE="$HOME/.dotfiles/agents/skills-enabled"
 DEFAULT_FILE="$HOME/.dotfiles/agents/skills.default"
+SOURCES_FILE="$HOME/.dotfiles/agents/skills.sources"
 
 mkdir -p "$SKILLS_STATE" || { echo "Error: Cannot create $SKILLS_STATE" >&2; exit 1; }
 
@@ -25,12 +26,21 @@ disable_skill() {
     rm -f "$SKILLS_STATE/$1"
 }
 
+# Expand owner/repo shorthand to a GitHub URL.
+repo_url() {
+    if [[ "$1" != *://* && "$1" =~ ^[^/@:]+/[^/@:]+$ ]]; then
+        echo "https://github.com/$1"
+    else
+        echo "$1"
+    fi
+}
+
 # Fetch a skill from a git repo and copy it into the source dir.
 # Usage: add_skill <repo-url-or-owner/repo> <skill-name>
 add_skill() {
-    local repo="$1" skill="$2"
+    local source="$1" repo skill="$2"
 
-    if [ -z "$repo" ]; then
+    if [ -z "$source" ]; then
         echo "Usage: skills add <repo-url> --skill <name>"
         return 1
     fi
@@ -39,10 +49,7 @@ add_skill() {
         return 1
     fi
 
-    # Expand owner/repo shorthand to a GitHub URL.
-    if [[ "$repo" != *://* && "$repo" =~ ^[^/@:]+/[^/@:]+$ ]]; then
-        repo="https://github.com/$repo"
-    fi
+    repo=$(repo_url "$source")
 
     local tmp
     tmp=$(mktemp -d) || { echo "Error: cannot create temp dir"; return 1; }
@@ -83,10 +90,62 @@ add_skill() {
 
     cp -R "$src_dir" "$dest" || { echo "Error: copy failed"; rm -rf "$tmp"; return 1; }
     rm -rf "$dest/.git"
+
+    local path="${src_dir#"$tmp/repo"}"
+    path="${path#/}"
+    echo "$skill $source ${path:-.} $(git -C "$tmp/repo" rev-parse --short HEAD)" >> "$SOURCES_FILE"
     rm -rf "$tmp"
 
     echo "Added '$skill' to $SKILLS_SRC"
     echo "Enable it by running: skills pick"
+}
+
+# Re-copy skills from the upstreams in skills.sources, leaving the result
+# uncommitted for review. Usage: update_skills [skill...] (default: all)
+update_skills() {
+    if [ ! -f "$SOURCES_FILE" ]; then
+        echo "Error: $SOURCES_FILE not found"
+        return 1
+    fi
+
+    local tmp
+    tmp=$(mktemp -d) || { echo "Error: cannot create temp dir"; return 1; }
+
+    local name source path pinned dir head failed=" "
+    while read -r name source path pinned; do
+        [[ -z "$name" || "$name" == \#* ]] && continue
+        [ $# -gt 0 ] && [[ " $* " != *" $name "* ]] && continue
+        [[ "$failed" == *" $source "* ]] && continue
+        if [ ! -d "$SKILLS_SRC/$name" ]; then
+            echo "$name: not in $SKILLS_SRC, skipped (delete its line from skills.sources)"
+            continue
+        fi
+
+        dir="$tmp/${source//[^A-Za-z0-9._-]/_}"
+        if [ ! -d "$dir" ] && ! git clone --depth 1 "$(repo_url "$source")" "$dir" &> /dev/null; then
+            echo "$name: failed to clone $source"
+            failed="$failed$source "
+            continue
+        fi
+        if [ ! -f "$dir/$path/SKILL.md" ]; then
+            echo "$name: $path is gone from $source (renamed or retired upstream?)"
+            continue
+        fi
+
+        head=$(git -C "$dir" rev-parse --short HEAD)
+        # P protects a LICENSE copied in from the repo root.
+        rsync -a --delete --exclude .DS_Store --filter 'P LICENSE' "$dir/$path/" "$SKILLS_SRC/$name/"
+        sed -i '' "s|^$name $source $path $pinned\$|$name $source $path $head|" "$SOURCES_FILE"
+
+        if [ -n "$(git -C "$SKILLS_SRC" status --porcelain -- "$name")" ]; then
+            echo "$name: updated ($pinned -> $head)"
+        else
+            echo "$name: up to date"
+        fi
+    done < "$SOURCES_FILE"
+
+    rm -rf "$tmp"
+    echo "Review with: git -C ~/.dotfiles diff -- agents/skills"
 }
 
 # Mirror the enabled skills into an app's skills folder as symlinks.
@@ -187,6 +246,7 @@ case "$1" in
         echo "Commands:"
         echo "  pick                           Interactive skill picker"
         echo "  add <repo> --skill <name>      Fetch a skill from a git repo into the source dir"
+        echo "  update [name...]               Re-copy skills from their upstreams in skills.sources"
         echo "  init                           Bootstrap from skills.default (fresh install)"
         ;;
     pick)
@@ -204,6 +264,10 @@ case "$1" in
             esac
         done
         add_skill "$repo" "$skill"
+        ;;
+    update)
+        shift
+        update_skills "$@"
         ;;
     init)
         # Bootstrap from skills.default (for fresh installs)

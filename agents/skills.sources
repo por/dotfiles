@@ -1,0 +1,24 @@
+# Upstream of each vendored skill, used by 'skills update' and written by 'skills add'.
+# <skill> <repo> <path in repo> <commit last copied>
+# Skills not listed here have no upstream.
+apple-hig-designer jamesrochabrun/skills skills/apple-hig-designer 2482c17
+codebase-design mattpocock/skills skills/engineering/codebase-design fe3b143
+domain-modeling mattpocock/skills skills/engineering/domain-modeling fe3b143
+emilkowal-animations pproenca/dot-skills skills/.experimental/emilkowal-animations cf93c57
+grill-with-docs mattpocock/skills skills/engineering/grill-with-docs fe3b143
+grilling mattpocock/skills skills/productivity/grilling fe3b143
+improve-codebase-architecture mattpocock/skills skills/engineering/improve-codebase-architecture fe3b143
+macos-app-design petekp/agent-skills skills/macos-app-design 0f90f07
+ponytail DietrichGebert/ponytail skills/ponytail ebd8654
+ponytail-audit DietrichGebert/ponytail skills/ponytail-audit ebd8654
+ponytail-review DietrichGebert/ponytail skills/ponytail-review ebd8654
+pricing coreyhaines31/marketingskills skills/pricing 2bf95ed
+prototype mattpocock/skills skills/engineering/prototype fe3b143
+research mattpocock/skills skills/engineering/research fe3b143
+seo-audit coreyhaines31/marketingskills skills/seo-audit 2bf95ed
+swiftui-expert-skill AvdLee/SwiftUI-Agent-Skill skills/swiftui-expert-skill 62bd760
+swiftui-liquid-glass Dimillian/Skills swiftui-liquid-glass 05ba982
+tdd mattpocock/skills skills/engineering/tdd fe3b143
+to-spec mattpocock/skills skills/engineering/to-spec fe3b143
+to-tickets mattpocock/skills skills/engineering/to-tickets fe3b143
+wayfinder mattpocock/skills skills/engineering/wayfinder fe3b143
