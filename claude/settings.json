@@ -25,7 +25,8 @@
   "sandbox": {
     "enabled": true,
     "excludedCommands": [
-      "gh *"
+      "gh *",
+      "git push *"
     ],
     "filesystem": {
       "allowWrite": [
