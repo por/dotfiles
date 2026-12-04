@@ -14,7 +14,7 @@ $(jq -r 'def color($v; $warn; $crit):
   ((.context_window.current_usage // {}) as $u
     | ([$u.input_tokens, $u.cache_creation_input_tokens, $u.cache_read_input_tokens] | map(. // 0) | add) as $t
     | [ [.model.display_name, .effort.level] | map(select(.)) | join(" ") ]
-    + [ "ctx \("\($t / 1000 | floor)K" | color($t; 100000; 150000))" ]
+    + [ "ctx \("\($t / 1000 | floor)k" | color($t; 100000; 150000))" ]
     + (.rate_limits.five_hour as $l | if $l then
         [ "5h \("\($l.used_percentage | floor)%" | color($l.used_percentage; 70; 90)) ↻\($l.resets_at | strflocaltime("%H:%M"))" ]
       else [] end)
