@@ -11,7 +11,8 @@ $(jq -r 'def color($v; $warn; $crit):
     | if $rgb then "\u001b[38;2;\($rgb)m\(.)\u001b[0m" else . end;
   .workspace.current_dir,
   .workspace.project_dir // .workspace.current_dir,
-  ((.context_window // {}) as $c | (($c.used_percentage // 0) * ($c.context_window_size // 0) / 100) as $t
+  ((.context_window.current_usage // {}) as $u
+    | ([$u.input_tokens, $u.cache_creation_input_tokens, $u.cache_read_input_tokens] | map(. // 0) | add) as $t
     | [ [.model.display_name, .effort.level] | map(select(.)) | join(" ") ]
     + [ "ctx \("\($t / 1000 | floor)K" | color($t; 100000; 150000))" ]
     + (.rate_limits.five_hour as $l | if $l then
