@@ -122,3 +122,6 @@ Cargo.lock
 # Database
 *.sqlite
 *.db
+
+# Claude Code
+**/.claude/settings.local.json
